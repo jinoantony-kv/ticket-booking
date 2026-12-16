@@ -2,11 +2,10 @@
 
 namespace App\Providers;
 
-use App\Enums\UserRole;
-use App\Models\Event;
-use App\Models\User;
+use App\Policies\PersonalAccessTokenPolicy;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,16 +22,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(Gate $gate): void
     {
-        $gate->define('create-events', function (User $user) {
-            return $user->role === UserRole::Admin || $user->role === UserRole::Organizer;
-        });
-
-        $gate->define('manage-events', function (User $user, Event $event) {
-            return (
-                $user->role === UserRole::Admin ||
-                ($user->role === UserRole::Organizer &&
-                    $event->created_by === $user->id)
-            );
-        });
+        $gate->policy(PersonalAccessToken::class, PersonalAccessTokenPolicy::class);
     }
 }
