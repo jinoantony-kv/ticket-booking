@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event as EventFacade;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -199,7 +200,7 @@ test('full flow: hold, pay, provider webhook, confirmation email', function () {
     $user = User::factory()->create();
     $this->actingAs($user, 'sanctum');
 
-    $bookingId = $this->postJson("/api/events/{$event->id}/bookings", ['quantity' => 2])->json('data.id');
+    $bookingId = $this->withHeader('Idempotency-Key', (string) Str::uuid())->postJson("/api/events/{$event->id}/bookings", ['quantity' => 2])->json('data.id');
     $reference = $this->postJson("/api/bookings/{$bookingId}/pay")->json('data.reference');
 
     sendWebhook(Payment::where('provider_reference', $reference)->sole())->assertNoContent();

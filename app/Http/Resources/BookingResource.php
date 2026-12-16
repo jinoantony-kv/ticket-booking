@@ -28,6 +28,8 @@ class BookingResource extends JsonResource
             'expires_at' => $this->expires_at,
             'confirmed_at' => $this->confirmed_at,
             'created_at' => $this->created_at,
+            'event' => new EventResource($this->whenLoaded('event')),
+            'payments' => PaymentResource::collection($this->whenLoaded('payments')),
         ];
     }
 }

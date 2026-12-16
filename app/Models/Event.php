@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\NotifyNextWaitlistedUser;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -47,6 +48,14 @@ class Event extends Model
     }
 
     /**
+     * @return HasMany<WaitlistEntry, $this>
+     */
+    public function waitlistEntries(): HasMany
+    {
+        return $this->hasMany(WaitlistEntry::class);
+    }
+
+    /**
      * Whether seats can currently be booked for this event.
      */
     public function isBookable(): bool
@@ -73,7 +82,7 @@ class Event extends Model
     }
 
     /**
-     * Atomically return seats to the pool.
+     * Atomically return seats to the pool and, once committed, let the first waitlisted user know.
      */
     public function releaseSeats(int $quantity): void
     {
@@ -81,6 +90,8 @@ class Event extends Model
 
         $this->available_seats += $quantity;
         $this->syncOriginalAttribute('available_seats');
+
+        NotifyNextWaitlistedUser::dispatch($this)->afterCommit();
     }
 
     /**

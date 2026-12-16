@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BookingStatus;
+use App\Enums\PaymentStatus;
 use App\Events\BookingConfirmed;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
-#[Fillable(['user_id', 'event_id', 'quantity', 'unit_price', 'total_amount', 'status', 'expires_at', 'confirmed_at'])]
+#[Fillable(['user_id', 'event_id', 'idempotency_key', 'quantity', 'unit_price', 'total_amount', 'status', 'expires_at', 'confirmed_at'])]
 class Booking extends Model
 {
     /** @use HasFactory<BookingFactory> */
@@ -28,6 +29,11 @@ class Booking extends Model
      * The most seats a single booking may hold.
      */
     public const int MAX_SEATS = 10;
+
+    /**
+     * Confirmed bookings can be cancelled until this many hours before the event starts.
+     */
+    public const int CANCELLATION_CUTOFF_HOURS = 24;
 
     protected function casts(): array
     {
@@ -83,6 +89,35 @@ class Booking extends Model
             if (! $this->transitionFrom(BookingStatus::Pending, ['status' => $status])) {
                 return false;
             }
+
+            $this->event->releaseSeats($this->quantity);
+
+            return true;
+        });
+    }
+
+    /**
+     * Whether a confirmed booking is still far enough from the event to be cancelled.
+     */
+    public function isWithinCancellationWindow(): bool
+    {
+        return $this->event->date->isAfter(now()->addHours(self::CANCELLATION_CUTOFF_HOURS));
+    }
+
+    /**
+     * Cancel a confirmed booking: refund its payment (simulated) and return the seats to the event.
+     * Returns false when the booking is no longer confirmed.
+     */
+    public function cancelConfirmed(): bool
+    {
+        return DB::transaction(function () {
+            if (! $this->transitionFrom(BookingStatus::Confirmed, ['status' => BookingStatus::Cancelled])) {
+                return false;
+            }
+
+            $this->payments()
+                ->where('status', PaymentStatus::Succeeded)
+                ->update(['status' => PaymentStatus::Refunded, 'updated_at' => now()]);
 
             $this->event->releaseSeats($this->quantity);
 
