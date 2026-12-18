@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
+/**
+ * @mixin IdeHelperPayment
+ */
 #[Fillable(['booking_id', 'provider_reference', 'amount', 'status', 'payload'])]
 class Payment extends Model
 {

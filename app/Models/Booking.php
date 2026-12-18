@@ -12,8 +12,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @mixin IdeHelperBooking
+ */
 #[Fillable(['user_id', 'event_id', 'idempotency_key', 'quantity', 'unit_price', 'total_amount', 'status', 'expires_at', 'confirmed_at'])]
 class Booking extends Model
 {
@@ -34,6 +38,49 @@ class Booking extends Model
      * Confirmed bookings can be cancelled until this many hours before the event starts.
      */
     public const int CANCELLATION_CUTOFF_HOURS = 24;
+
+    /**
+     * Cache key of the admin sales stats; cleared whenever a booking changes.
+     */
+    public const string SALES_STATS_CACHE_KEY = 'stats:sales';
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => static::forgetSalesStats());
+        static::deleted(fn () => static::forgetSalesStats());
+    }
+
+    /**
+     * Tickets sold and revenue across all confirmed bookings. Cancelled (refunded) bookings do not count.
+     *
+     * @return array{tickets_sold: int, revenue: string, confirmed_bookings: int, generated_at: string}
+     */
+    public static function salesStats(): array
+    {
+        return Cache::remember(self::SALES_STATS_CACHE_KEY, now()->addHour(), function () {
+            $totals = static::query()
+                ->where('status', BookingStatus::Confirmed)
+                ->toBase()
+                ->selectRaw('count(*) as bookings, coalesce(sum(quantity), 0) as tickets, coalesce(sum(total_amount), 0) as revenue')
+                ->first();
+
+            return [
+                'tickets_sold' => (int) $totals->tickets,
+                'revenue' => number_format((float) $totals->revenue, 2, '.', ''),
+                'confirmed_bookings' => (int) $totals->bookings,
+                'generated_at' => now()->toIso8601String(),
+            ];
+        });
+    }
+
+    /**
+     * Clear the sales stats once the current transaction commits, so a concurrent request cannot
+     * cache the old numbers again in between.
+     */
+    public static function forgetSalesStats(): void
+    {
+        DB::afterCommit(fn () => Cache::forget(self::SALES_STATS_CACHE_KEY));
+    }
 
     protected function casts(): array
     {
@@ -188,6 +235,7 @@ class Booking extends Model
 
         if ($updated) {
             $this->forceFill($attributes)->syncOriginal();
+            static::forgetSalesStats();
         }
 
         return $updated;

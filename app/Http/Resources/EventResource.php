@@ -40,6 +40,10 @@ class EventResource extends JsonResource
                 )
                 : null,
             'created_by' => $this->created_by,
+            'organizer' => $this->whenLoaded('organizer', fn () => [
+                'id' => $this->organizer->id,
+                'name' => $this->organizer->name,
+            ]),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

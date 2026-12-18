@@ -97,7 +97,20 @@
                         </details>
                     </div>
 
-                    <div class="lg:col-span-2">
+                    <div class="space-y-6 lg:col-span-2">
+                        <div id="admin-panel" class="hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+                            <div class="flex items-center justify-between border-b border-stone-200 px-5 py-3">
+                                <h2 class="font-semibold">Admin</h2>
+                                <button data-action="refresh-stats" class="text-sm text-stone-500 hover:text-stone-900">Refresh stats</button>
+                            </div>
+                            <div id="stats" class="grid grid-cols-2 gap-3 px-5 py-4"></div>
+                            <form id="report-form" class="flex items-center gap-2 border-t border-stone-200 px-5 py-3 text-sm">
+                                <select name="event" id="report-event" class="min-w-0 flex-1 rounded-md border border-stone-300 px-2 py-1.5"></select>
+                                <button class="rounded-md bg-stone-900 px-3 py-1.5 font-medium text-white hover:bg-stone-700">Generate CSV</button>
+                            </form>
+                            <ul id="reports" class="divide-y divide-stone-100 border-t border-stone-200"></ul>
+                        </div>
+
                         <div class="rounded-xl border border-stone-200 bg-white shadow-sm">
                             <div class="border-b border-stone-200 px-5 py-3">
                                 <h2 class="font-semibold">My bookings</h2>
@@ -114,6 +127,39 @@
                     </div>
                     <ol id="log" class="max-h-96 divide-y divide-stone-100 overflow-y-auto font-mono text-xs"></ol>
                 </div>
+            </section>
+
+            <section class="mt-6 rounded-xl border border-stone-200 bg-white shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 px-5 py-3">
+                    <div>
+                        <h2 class="font-semibold">Public listing</h2>
+                        <p class="text-xs text-stone-500">
+                            <code class="rounded bg-stone-100 px-1">GET /api/public/events</code> without a token: cached, rate limited per IP
+                        </p>
+                    </div>
+                    <span id="rate-limit" class="text-xs text-stone-500"></span>
+                </div>
+                <form id="public-filters" class="grid grid-cols-2 gap-3 border-b border-stone-200 px-5 py-4 text-sm md:grid-cols-4 lg:grid-cols-8">
+                    <input name="search" placeholder="Title" class="col-span-2 rounded-md border border-stone-300 px-2 py-1.5">
+                    <input name="venue" placeholder="Venue / city" class="col-span-2 rounded-md border border-stone-300 px-2 py-1.5">
+                    <input name="from" type="date" title="From" class="rounded-md border border-stone-300 px-2 py-1.5">
+                    <input name="to" type="date" title="To" class="rounded-md border border-stone-300 px-2 py-1.5">
+                    <input name="min_price" type="number" min="0" placeholder="Min price" class="rounded-md border border-stone-300 px-2 py-1.5">
+                    <input name="max_price" type="number" min="0" placeholder="Max price" class="rounded-md border border-stone-300 px-2 py-1.5">
+                    <label class="flex items-center gap-2">
+                        <input name="has_seats" type="checkbox" class="rounded border-stone-300">
+                        <span class="text-stone-600">Has seats</span>
+                    </label>
+                    <select name="per_page" class="rounded-md border border-stone-300 px-2 py-1.5">
+                        <option value="5">5 / page</option>
+                        <option value="10" selected>10 / page</option>
+                        <option value="20">20 / page</option>
+                    </select>
+                    <button class="rounded-md bg-stone-900 px-3 py-1.5 font-medium text-white hover:bg-stone-700">Search</button>
+                    <button type="reset" class="rounded-md border border-stone-300 px-3 py-1.5 hover:border-stone-500">Reset</button>
+                </form>
+                <ul id="public-events" class="divide-y divide-stone-100"></ul>
+                <div id="public-pagination" class="flex items-center justify-between border-t border-stone-200 px-5 py-3 text-sm"></div>
             </section>
         </main>
     </body>

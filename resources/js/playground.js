@@ -20,10 +20,15 @@ const state = {
     events: [],
     bookings: [],
     waitlist: [],
+    stats: null,
+    reports: [],
+    publicEvents: [],
+    publicMeta: null,
+    publicQuery: {},
     log: [],
     quantities: {},
     capacities: {},
-    lastRendered: { events: '', bookings: '' },
+    lastRendered: { events: '', bookings: '', admin: '', reportOptions: '' },
     pollTimer: null,
 };
 
@@ -39,14 +44,14 @@ const formatDate = (iso) =>
 
 /* ------------------------------------------------------------------ API */
 
-async function api(method, path, body, { quiet = false, headers: extraHeaders = {} } = {}) {
+async function api(method, path, body, { quiet = false, auth = true, headers: extraHeaders = {} } = {}) {
     const headers = { Accept: 'application/json', ...extraHeaders };
 
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
     }
 
-    if (state.token) {
+    if (auth && state.token) {
         headers.Authorization = `Bearer ${state.token}`;
     }
 
@@ -78,12 +83,12 @@ async function api(method, path, body, { quiet = false, headers: extraHeaders = 
         addLog({ method, path, body, headers: extraHeaders, status: response.status, data, ms: Math.round(performance.now() - startedAt) });
     }
 
-    if (response.status === 401 && path !== '/login') {
+    if (auth && response.status === 401 && path !== '/login') {
         signOut({ silent: true });
         toast('Session expired, sign in again.', 'error');
     }
 
-    return { ok: response.ok, status: response.status, data };
+    return { ok: response.ok, status: response.status, data, headers: response.headers };
 }
 
 /** Show the API's error message (and the first validation error, if any) as a toast. */
@@ -115,7 +120,7 @@ async function signOut({ silent = false } = {}) {
 
     state.token = null;
     state.user = null;
-    state.lastRendered = { events: '', bookings: '' };
+    state.lastRendered = { events: '', bookings: '', admin: '', reportOptions: '' };
     sessionStorage.removeItem('playground.token');
     clearInterval(state.pollTimer);
     showView();
@@ -164,8 +169,47 @@ async function refresh({ quiet = false } = {}) {
         state.bookings = bookings.data.data;
     }
 
+    if (isAdmin()) {
+        await refreshAdmin({ quiet });
+    }
+
     renderEvents();
     renderBookings();
+}
+
+async function refreshAdmin({ quiet = false } = {}) {
+    const [stats, reports] = await Promise.all([
+        api('GET', '/admin/stats', undefined, { quiet }),
+        api('GET', '/admin/sales-reports', undefined, { quiet }),
+    ]);
+
+    if (stats.ok) {
+        state.stats = stats.data.data;
+    }
+
+    if (reports.ok) {
+        state.reports = reports.data.data;
+    }
+
+    renderAdmin();
+}
+
+async function loadPublicEvents(page = 1) {
+    const query = new URLSearchParams({ ...state.publicQuery, page });
+    const result = await api('GET', `/public/events?${query}`, undefined, { auth: false });
+
+    if (result.headers?.get('X-RateLimit-Limit')) {
+        $('#rate-limit').textContent = `Rate limit: ${result.headers.get('X-RateLimit-Remaining')} of ${result.headers.get('X-RateLimit-Limit')} left this minute`;
+    }
+
+    if (!result.ok) {
+        toastError(result);
+        return;
+    }
+
+    state.publicEvents = result.data.data;
+    state.publicMeta = result.data.meta;
+    renderPublicEvents();
 }
 
 /* ------------------------------------------------------------------ Permissions */
@@ -182,6 +226,7 @@ function showView() {
     $('#login-view').classList.toggle('hidden', signedIn);
     $('#app-view').classList.toggle('hidden', !signedIn);
     $('#create-event').classList.toggle('hidden', !(isAdmin() || isOrganizer()));
+    $('#admin-panel').classList.toggle('hidden', !isAdmin());
 
     $('#session').innerHTML = signedIn
         ? `<span class="text-stone-600">${escapeHtml(state.user.name)}</span>
@@ -369,6 +414,115 @@ function renderBooking(booking) {
     </li>`;
 }
 
+function renderAdmin() {
+    const reportOptions = state.events.map((event) => `<option value="${event.id}">${escapeHtml(event.title)}</option>`).join('');
+
+    // Rebuild the event picker only when the events change, so polling keeps the selection.
+    if (reportOptions !== state.lastRendered.reportOptions) {
+        const select = $('#report-event');
+        const selected = select.value;
+        select.innerHTML = reportOptions;
+        select.value = selected || select.value;
+        state.lastRendered.reportOptions = reportOptions;
+    }
+
+    const stats = state.stats;
+    const statTile = (label, value) =>
+        `<div class="rounded-lg bg-stone-50 px-3 py-2">
+            <p class="text-xs text-stone-500">${escapeHtml(label)}</p>
+            <p class="text-lg font-semibold tabular-nums">${escapeHtml(value)}</p>
+        </div>`;
+    const statsHtml = stats
+        ? `${statTile('Tickets sold', stats.tickets_sold)}
+           ${statTile('Revenue', Number(stats.revenue).toFixed(2))}
+           ${statTile('Confirmed bookings', stats.confirmed_bookings)}
+           ${statTile('Computed at (cache)', new Date(stats.generated_at).toLocaleTimeString())}`
+        : '';
+
+    const tones = { pending: 'stone', processing: 'blue', completed: 'green', failed: 'red' };
+    const reportsHtml = state.reports.length
+        ? state.reports
+              .map(
+                  (report) => `<li class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                      <div class="min-w-0">
+                          <p class="truncate font-medium">${escapeHtml(report.event?.title ?? `Event #${report.event_id}`)}</p>
+                          <p class="text-xs text-stone-500">#${report.id} · ${new Date(report.created_at).toLocaleTimeString()}${report.row_count === null ? '' : ` · ${report.row_count} row${report.row_count === 1 ? '' : 's'}`}</p>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-2">
+                          ${badge(report.status, tones[report.status] ?? 'stone')}
+                          ${report.download_url ? `<button data-action="download-report" data-report="${report.id}" class="rounded-md border border-stone-300 px-2 py-1 hover:border-stone-500">Download</button>` : ''}
+                      </div>
+                  </li>`,
+              )
+              .join('')
+        : '<li class="px-5 py-4 text-center text-sm text-stone-500">No reports yet. Reports are built by the queue worker.</li>';
+
+    const html = statsHtml + reportsHtml;
+
+    if (html === state.lastRendered.admin) {
+        return;
+    }
+
+    state.lastRendered.admin = html;
+    $('#stats').innerHTML = statsHtml;
+    $('#reports').innerHTML = reportsHtml;
+}
+
+function renderPublicEvents() {
+    $('#public-events').innerHTML = state.publicEvents.length
+        ? state.publicEvents
+              .map(
+                  (event) => `<li class="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                      <div class="min-w-0">
+                          <p class="font-medium">${escapeHtml(event.title)}</p>
+                          <p class="text-stone-500">${escapeHtml(event.venue)} · ${formatDate(event.date)} · by ${escapeHtml(event.organizer?.name ?? 'unknown')}</p>
+                      </div>
+                      <div class="shrink-0 text-right">
+                          <p class="font-medium">${money(event.price)}</p>
+                          <p class="text-xs ${event.available_seats === 0 ? 'text-rose-600' : 'text-stone-500'}">
+                              ${event.available_seats === 0 ? 'sold out' : `${event.available_seats} seats left`}
+                          </p>
+                      </div>
+                  </li>`,
+              )
+              .join('')
+        : '<li class="px-5 py-8 text-center text-sm text-stone-500">No upcoming events match these filters.</li>';
+
+    const meta = state.publicMeta;
+    $('#public-pagination').innerHTML = meta
+        ? `<span class="text-stone-500">${meta.total ? `${meta.from}–${meta.to} of ${meta.total}` : 'No results'}</span>
+           <div class="flex items-center gap-2">
+               <button data-action="public-page" data-page="${meta.current_page - 1}" ${meta.current_page <= 1 ? 'disabled' : ''}
+                   class="rounded-md border border-stone-300 px-3 py-1 hover:border-stone-500 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+               <span class="text-stone-500">Page ${meta.current_page} of ${meta.last_page}</span>
+               <button data-action="public-page" data-page="${meta.current_page + 1}" ${meta.current_page >= meta.last_page ? 'disabled' : ''}
+                   class="rounded-md border border-stone-300 px-3 py-1 hover:border-stone-500 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+           </div>`
+        : '';
+}
+
+/** Downloads need the bearer token, so fetch the CSV as a blob instead of following a plain link. */
+async function downloadReport(reportId) {
+    const response = await fetch(`/api/admin/sales-reports/${reportId}/download`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+    });
+
+    addLog({ method: 'GET', path: `/admin/sales-reports/${reportId}/download`, status: response.status, data: response.ok ? '(CSV file)' : await response.clone().text(), ms: 0 });
+
+    if (!response.ok) {
+        toast(`${response.status}: download failed`, 'error');
+        return;
+    }
+
+    const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1] ?? `report-${reportId}.csv`;
+    const link = Object.assign(document.createElement('a'), {
+        href: URL.createObjectURL(await response.blob()),
+        download: filename,
+    });
+    link.click();
+    URL.revokeObjectURL(link.href);
+}
+
 function tickCountdowns() {
     document.querySelectorAll('[data-countdown]').forEach((element) => {
         const remaining = Math.floor((new Date(element.dataset.countdown) - Date.now()) / 1000);
@@ -444,6 +598,12 @@ const actions = {
     'sign-out': () => signOut(),
 
     refresh: () => refresh(),
+
+    'refresh-stats': () => refreshAdmin(),
+
+    'download-report': (button) => downloadReport(button.dataset.report),
+
+    'public-page': (button) => loadPublicEvents(Number(button.dataset.page)),
 
     'clear-log': () => {
         state.log = [];
@@ -578,6 +738,31 @@ $('#create-event-form').addEventListener('submit', async (submitEvent) => {
     await refresh();
 });
 
+$('#report-form').addEventListener('submit', async (submitEvent) => {
+    submitEvent.preventDefault();
+    const eventId = $('#report-event').value;
+    const result = await api('POST', `/admin/events/${eventId}/sales-reports`);
+    result.ok ? toast('Report queued; the queue worker builds it.', 'success') : toastError(result);
+    await refreshAdmin();
+});
+
+$('#public-filters').addEventListener('submit', (submitEvent) => {
+    submitEvent.preventDefault();
+    const form = new FormData(submitEvent.target);
+    state.publicQuery = Object.fromEntries(
+        [...form.entries()]
+            .map(([name, value]) => (name === 'has_seats' ? [name, '1'] : [name, value.trim()]))
+            .filter(([, value]) => value !== ''),
+    );
+    loadPublicEvents();
+});
+
+$('#public-filters').addEventListener('reset', () => {
+    state.publicQuery = {};
+    setTimeout(() => loadPublicEvents());
+});
+
 setInterval(tickCountdowns, 1000);
 renderLog();
 boot();
+loadPublicEvents();

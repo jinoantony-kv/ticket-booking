@@ -12,7 +12,7 @@ test('it seeds bookable demo data and can run twice', function () {
     $this->seed(DemoSeeder::class);
 
     expect(User::count())->toBe(4)
-        ->and(Event::count())->toBe(4)
+        ->and(Event::count())->toBe(16)
         ->and(Event::whereColumn('available_seats', '!=', 'capacity')->count())->toBe(0)
         ->and(Event::where('is_published', true)->get()->every->isBookable())->toBeTrue();
 

@@ -36,7 +36,8 @@ return [
 
         'array' => [
             'driver' => 'array',
-            'serialize' => false,
+            // Serialize like Redis does, so tests catch values that cannot come back out of a real cache.
+            'serialize' => true,
         ],
 
         'database' => [

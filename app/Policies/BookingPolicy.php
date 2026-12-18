@@ -31,4 +31,12 @@ class BookingPolicy
     {
         return $booking->user_id === $user->id;
     }
+
+    /**
+     * Determine whether the user can see the sales stats across all bookings.
+     */
+    public function viewStats(User $user): bool
+    {
+        return $user->role === UserRole::Admin;
+    }
 }
